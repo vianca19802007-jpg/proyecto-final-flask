@@ -5,20 +5,18 @@ from flask_mysqldb import MySQL
 from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt
 from werkzeug.security import check_password_hash
 
-from functools import wraps #PROTECCION DE ROLES
+from functools import wraps
 
 load_dotenv(override=True)
 
 app = Flask(__name__)
 
-# Conexion a la BD
 app.config['MYSQL_HOST'] = os.environ['DB_HOST']
 app.config['MYSQL_USER'] = os.environ['DB_USER']
 app.config['MYSQL_PASSWORD'] = os.environ['DB_PASSWORD']
 app.config['MYSQL_DB'] = os.environ['DB_NAME']
 app.config['MYSQL_CURSORCLASS'] = 'DictCursor'
 
-# Configuracion JWT
 app.config['JWT_SECRET_KEY'] = os.environ['JWT_SECRET']
 
 mysql = MySQL(app)
@@ -37,29 +35,23 @@ def administrador_requerido(funcion):
 
     return decorador
 
-
 @app.route('/probar-admin')
 @administrador_requerido
 def probar_admin():
     return jsonify({"mensaje": "Bienvenido administrador"})
 
-
-
 @app.route('/')
 def inicio():
-    return render_template({"login.html"})
+    return render_template('login.html')
 
-@app.route('/login')
+@app.route('/login', methods=['GET'])
 def pantalla_login():
     return render_template('login.html')
 
-@app.route('/inicio')
+@app.route('/inicio', methods=['GET'])
 def pantalla_inicio():
     return render_template('inicio.html')
 
-
-
-#PARA SAABER SI FUNCIONA
 @app.route('/probar-bd')
 def probar_bd():
     cursor = mysql.connection.cursor()
@@ -107,7 +99,6 @@ def verificar_token():
         "mensaje": "Token valido",
         "rol": datos['rol']
     })
-
 
 if __name__ == '__main__':
     app.run(debug=True)
