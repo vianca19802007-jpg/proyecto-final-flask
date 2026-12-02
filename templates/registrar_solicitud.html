@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block titulo %}Registrar Reclamo{% endblock %}
+{% block contenido %}
+<h2>Registrar Solicitud</h2>
+
+<form id="formSolicitud">
+    <label>Cliente:</label>
+    <select id="id_cliente" required>
+        <option value="">Seleccione un cliente...</option>
+    </select>
+
+    <br><br>
+
+    <label>Unidad / Producto:</label>
+    <select id="id_garantia" required disabled>
+        <option value="">Primero seleccione un cliente...</option>
+    </select>
+
+    <br><br>
+
+    <label>Tipo de solicitud:</label>
+    <select id="tipo" required>
+        <option value="Garantía">Garantía</option>
+        <option value="Devolución">Devolución</option>
+    </select>
+
+    <br><br>
+
+    <label>Motivo:</label>
+    <textarea id="motivo" required rows="3"></textarea>
+
+    <br><br>
+
+    <button type="submit">Registrar</button>
+</form>
+
+<p id="mensaje"></p>
+{% endblock %}
