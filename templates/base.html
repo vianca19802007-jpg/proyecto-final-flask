@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="stylesheet" href="{{ url_for('static', filename='estilos.css') }}">
+    <title>{% block titulo %}Sistema de Garantías{% endblock %}</title>
+</head>
+<body>
+
+    <header>
+        <h1>Sistema de Control de Garantías y Devoluciones</h1>
+
+        <nav>
+            <a href="/">Inicio</a>
+            <a href="/clientes">Clientes</a>
+            <a href="/productos">Productos</a>
+            <a href="/ventas">Ventas</a>
+            <a href="/solicitudes">Solicitudes</a>
+            <a href="/reportes">Reportes</a>
+        </nav>
+    </header>
+
+    <main>
+        {% block contenido %}
+        {% endblock %}
+    </main>
+  <script src="{{ url_for('static', filename='garantias.js') }}"></script>
+</body>
+</html>
