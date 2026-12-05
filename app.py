@@ -2,7 +2,9 @@ import os
 from dotenv import load_dotenv
 from flask import Flask, request, jsonify, render_template, redirect, url_for
 from flask_mysqldb import MySQL
-from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt
+# Actualiza la línea 4 de app.py así:
+from flask_jwt_extended import JWTManager, create_access_token, jwt_required, get_jwt, get_jwt_identity
+
 from werkzeug.security import check_password_hash
 
 from functools import wraps
@@ -201,6 +203,193 @@ def obtener_clientes_para_solicitud():
     clientes = cursor.fetchall()
     cursor.close()
     return jsonify(clientes), 200
+
+# ==========================================================
+# INTEGRANTE 5: RESOLUCIONES Y REPORTES (PROBLEMAS 4 Y 5)
+# ==========================================================
+
+@app.route('/detalle_solicitud/<int:id_solicitud>')
+def vista_detalle_solicitud(id_solicitud):
+    return render_template('detalle_solicitud.html', id_solicitud=id_solicitud)
+
+@app.route('/reportes')
+def vista_reportes():
+    return render_template('reportes.html')
+
+# Obtener detalle completo de una solicitud + su resolución si ya existe
+@app.route('/api/solicitudes/<int:id_solicitud>', methods=['GET'])
+@jwt_required()
+def obtener_detalle_solicitud(id_solicitud):
+    cursor = mysql.connection.cursor()
+    sql = """
+        SELECT s.id_solicitud, s.tipo, s.motivo, s.fecha_solicitud, s.id_estado,
+               e.nombre AS estado,
+               c.nombre AS cliente, c.ci, c.telefono,
+               p.nombre AS producto, g.numero_serie, g.fecha_inicio, g.fecha_fin,
+               r.solucion, r.observacion, r.fecha_resolucion
+        FROM solicitudes s
+        INNER JOIN estados_solicitud e ON s.id_estado = e.id_estado
+        INNER JOIN garantias g ON s.id_garantia = g.id_garantia
+        INNER JOIN detalle_venta dv ON g.id_detalle = dv.id_detalle
+        INNER JOIN ventas v ON dv.id_venta = v.id_venta
+        INNER JOIN clientes c ON v.id_cliente = c.id_cliente
+        INNER JOIN productos p ON dv.id_producto = p.id_producto
+        LEFT JOIN resoluciones r ON s.id_solicitud = r.id_solicitud
+        WHERE s.id_solicitud = %s
+    """
+    cursor.execute(sql, (id_solicitud,))
+    solicitud = cursor.fetchone()
+    cursor.close()
+
+    if not solicitud:
+        return jsonify({"error": "Solicitud no encontrada"}), 404
+
+    return jsonify(solicitud), 200
+
+# Problema 4: Actualizar estado y registrar resolución (Solo Administrador)
+@app.route('/api/solicitudes/<int:id_solicitud>/resolver', methods=['PUT'])
+@administrador_requerido
+def resolver_solicitud(id_solicitud):
+    datos = request.get_json()
+    id_estado = int(datos.get('id_estado')) # 2: En Revisión, 3: Aprobada, 4: Rechazada
+    solucion = datos.get('solucion', '').strip()
+    observacion = datos.get('observacion', '').strip()
+
+    username = get_jwt_identity()
+    cursor = mysql.connection.cursor()
+
+    # Obtener el id_usuario del administrador logueado
+    cursor.execute("SELECT id_usuario FROM usuario WHERE username = %s", (username,))
+    user_row = cursor.fetchone()
+    id_usuario = user_row['id_usuario'] if user_row else 1
+
+    # 1. Actualizar estado en tabla solicitudes
+    cursor.execute(
+        "UPDATE solicitudes SET id_estado = %s WHERE id_solicitud = %s",
+        (id_estado, id_solicitud)
+    )
+
+    # 2. Registrar trazabilidad en historial_estados
+    cursor.execute(
+        "INSERT INTO historial_estados (id_solicitud, id_estado, id_usuario, fecha_cambio) VALUES (%s, %s, %s, NOW())",
+        (id_solicitud, id_estado, id_usuario)
+    )
+
+    # 3. Si el estado es Aprobada (3) o Rechazada (4), guardar/actualizar en resoluciones
+    if id_estado in (3, 4):
+        if id_estado == 4:
+            # Por instrucción: el rechazo va en el estado; en solucion ponemos etiqueta corta <= 20 chars
+            solucion_final = solucion if solucion else 'Rechazada'
+        else:
+            if not solucion:
+                cursor.close()
+                return jsonify({"error": "Debe seleccionar o escribir una solución para aprobar."}), 400
+            solucion_final = solucion[:20] # Respeta VARCHAR(20) de la BD
+
+        cursor.execute("SELECT id_resolucion FROM resoluciones WHERE id_solicitud = %s", (id_solicitud,))
+        existe = cursor.fetchone()
+
+        if existe:
+            cursor.execute("""
+                UPDATE resoluciones 
+                SET id_usuario = %s, solucion = %s, observacion = %s, fecha_resolucion = CURDATE()
+                WHERE id_solicitud = %s
+            """, (id_usuario, solucion_final, observacion, id_solicitud))
+        else:
+            cursor.execute("""
+                INSERT INTO resoluciones (id_solicitud, id_usuario, solucion, observacion, fecha_resolucion)
+                VALUES (%s, %s, %s, %s, CURDATE())
+            """, (id_solicitud, id_usuario, solucion_final, observacion))
+
+    mysql.connection.commit()
+    cursor.close()
+    return jsonify({"mensaje": "Solicitud actualizada y resolución registrada correctamente."}), 200
+
+# Problema 5A: Reporte de solicitudes filtradas por estado (Aprobadas, Rechazadas, etc.)
+@app.route('/api/reportes/solicitudes', methods=['GET'])
+@jwt_required()
+def reporte_solicitudes():
+    estado_filtro = request.args.get('estado', '') # Ej: 'Aprobada', 'Rechazada' o vacío para todas
+    fecha_inicio = request.args.get('fecha_inicio', '')
+    fecha_fin = request.args.get('fecha_fin', '')
+
+    cursor = mysql.connection.cursor()
+
+    # Resumen agrupado por estado
+    cursor.execute("""
+        SELECT e.nombre AS estado, COUNT(s.id_solicitud) AS total
+        FROM estados_solicitud e
+        LEFT JOIN solicitudes s ON e.id_estado = s.id_estado
+        GROUP BY e.id_estado, e.nombre
+    """)
+    resumen = cursor.fetchall()
+
+    # Listado detallado con filtros dinámicos
+    sql_detalle = """
+        SELECT s.id_solicitud, c.nombre AS cliente, p.nombre AS producto,
+               s.tipo, s.fecha_solicitud, e.nombre AS estado,
+               IFNULL(r.solucion, '-') AS solucion, IFNULL(r.observacion, '-') AS observacion
+        FROM solicitudes s
+        INNER JOIN estados_solicitud e ON s.id_estado = e.id_estado
+        INNER JOIN garantias g ON s.id_garantia = g.id_garantia
+        INNER JOIN detalle_venta dv ON g.id_detalle = dv.id_detalle
+        INNER JOIN ventas v ON dv.id_venta = v.id_venta
+        INNER JOIN clientes c ON v.id_cliente = c.id_cliente
+        INNER JOIN productos p ON dv.id_producto = p.id_producto
+        LEFT JOIN resoluciones r ON s.id_solicitud = r.id_solicitud
+        WHERE 1=1
+    """
+    params = []
+    if estado_filtro:
+        sql_detalle += " AND e.nombre = %s"
+        params.append(estado_filtro)
+    if fecha_inicio:
+        sql_detalle += " AND s.fecha_solicitud >= %s"
+        params.append(fecha_inicio)
+    if fecha_fin:
+        sql_detalle += " AND s.fecha_solicitud <= %s"
+        params.append(fecha_fin)
+
+    sql_detalle += " ORDER BY s.fecha_solicitud DESC"
+    cursor.execute(sql_detalle, tuple(params))
+    lista = cursor.fetchall()
+    cursor.close()
+
+    return jsonify({"resumen": resumen, "solicitudes": lista}), 200
+
+# Problema 5B: Reporte de productos con mayor cantidad de reclamos
+@app.route('/api/reportes/productos-reclamos', methods=['GET'])
+@jwt_required()
+def reporte_productos_reclamos():
+    tipo_filtro = request.args.get('tipo', '') # 'Garantía', 'Devolución' o vacío
+    cursor = mysql.connection.cursor()
+
+    sql = """
+        SELECT p.id_producto, p.nombre AS producto, p.meses_garantia,
+               COUNT(s.id_solicitud) AS total_reclamos,
+               SUM(CASE WHEN e.nombre = 'Aprobada' THEN 1 ELSE 0 END) AS aprobadas,
+               SUM(CASE WHEN e.nombre = 'Rechazada' THEN 1 ELSE 0 END) AS rechazadas
+        FROM productos p
+        INNER JOIN detalle_venta dv ON p.id_producto = dv.id_producto
+        INNER JOIN garantias g ON dv.id_detalle = g.id_detalle
+        INNER JOIN solicitudes s ON g.id_garantia = s.id_garantia
+        INNER JOIN estados_solicitud e ON s.id_estado = e.id_estado
+        WHERE 1=1
+    """
+    params = []
+    if tipo_filtro:
+        sql += " AND s.tipo = %s"
+        params.append(tipo_filtro)
+
+    sql += """
+        GROUP BY p.id_producto, p.nombre, p.meses_garantia
+        ORDER BY total_reclamos DESC
+    """
+    cursor.execute(sql, tuple(params))
+    productos = cursor.fetchall()
+    cursor.close()
+
+    return jsonify(productos), 200
 
 if __name__ == '__main__':
     app.run(debug=True)

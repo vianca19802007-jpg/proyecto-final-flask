@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+
+{% block titulo %}Detalle y Resolución de Solicitud{% endblock %}
+
+{% block contenido %}
+<section>
+    <h2>Detalle de Solicitud #<span id="spanIdSolicitud">{{ id_solicitud }}</span></h2>
+
+    <div id="infoSolicitud">
+        <p>Cargando información de la solicitud...</p>
+    </div>
+
+    <hr>
+
+    <div id="contenedorFormularioAdmin">
+        <h3>Registrar Resolución (Solo Administrador)</h3>
+        <form id="formResolverSolicitud">
+            <div>
+                <label for="id_estado">Nuevo Estado:</label>
+                <select id="id_estado" required>
+                    <option value="2">En Revisión</option>
+                    <option value="3">Aprobada</option>
+                    <option value="4">Rechazada</option>
+                </select>
+            </div>
+
+            <div id="grupoSolucion">
+                <label for="solucion">Solución Aplicada (si se aprueba):</label>
+                <select id="solucion">
+                    <option value="">-- Seleccione solución --</option>
+                    <option value="Reparación">Reparación</option>
+                    <option value="Cambio">Cambio de producto</option>
+                    <option value="Devolución">Devolución de dinero</option>
+                </select>
+            </div>
+
+            <div>
+                <label for="observacion">Observación / Justificación:</label><br>
+                <textarea id="observacion" rows="3" cols="50" placeholder="Detalle técnico o motivo de aprobación/rechazo..." required></textarea>
+            </div>
+
+            <button type="submit">Guardar Resolución</button>
+            <a href="/solicitudes">Volver a Solicitudes</a>
+        </form>
+        <p id="mensajeResolucion"></p>
+    </div>
+</section>
+{% endblock %}
